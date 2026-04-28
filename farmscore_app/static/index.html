@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FarmScore — Agricultural Suitability Index</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root {
+    --green-dark: #1a3c2b;
+    --green-mid: #2d6a4f;
+    --green-light: #52b788;
+    --green-pale: #b7e4c7;
+    --cream: #f4f1de;
+    --amber: #e07a1f;
+    --amber-light: #f4a261;
+    --text: #1a1a1a;
+    --text-muted: #5a5a5a;
+    --card-bg: #ffffff;
+    --border: #dde8e0;
+    --red: #c0392b;
+    --blue: #2471a3;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Sora', sans-serif;
+    background: #eef4ef;
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  header {
+    background: var(--green-dark);
+    color: #fff;
+    padding: 0.75rem 1.5rem;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    border-bottom: 3px solid var(--green-light);
+    flex-shrink: 0;
+  }
+  .logo-mark {
+    width: 38px; height: 38px;
+    background: var(--green-light);
+    border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Space Mono', monospace;
+    font-size: 16px; font-weight: 700; color: var(--green-dark);
+    flex-shrink: 0;
+  }
+  header h1 { font-family: 'Space Mono', monospace; font-size: 1.1rem; font-weight: 700; }
+  header p { font-size: 0.73rem; color: var(--green-pale); margin-top: 1px; }
+  .badge {
+    margin-left: auto;
+    font-size: 0.63rem; font-family: 'Space Mono', monospace;
+    background: rgba(255,255,255,0.12);
+    border: 1px solid rgba(255,255,255,0.25);
+    color: var(--green-pale);
+    padding: 3px 10px; border-radius: 20px; white-space: nowrap;
+  }
+
+  main {
+    display: grid;
+    grid-template-columns: 370px 1fr;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .sidebar {
+    background: var(--card-bg);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+
+  .map-panel { position: relative; }
+  #map { width: 100%; height: 100%; }
+
+  .section-label {
+    font-size: 0.65rem;
+    font-family: 'Space Mono', monospace;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--text-muted);
+    margin-bottom: 0.5rem;
+  }
+
+  .sources-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .source-chip {
+    background: #f0f7f2;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 7px 9px;
+  }
+  .source-chip .src-name { font-family: 'Space Mono', monospace; font-weight: 700; color: var(--green-dark); font-size: 0.65rem; }
+  .source-chip .src-param { color: var(--text-muted); font-size: 0.68rem; margin-top: 1px; }
+
+  .coord-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .input-group label { display: block; font-size: 0.7rem; color: var(--text-muted); margin-bottom: 3px; }
+  .input-group input {
+    width: 100%; padding: 8px 11px;
+    border: 1.5px solid var(--border); border-radius: 7px;
+    font-family: 'Space Mono', monospace; font-size: 0.82rem; color: var(--text);
+    background: #fafafa; transition: border-color 0.2s;
+  }
+  .input-group input:focus { outline: none; border-color: var(--green-mid); background: #fff; }
+
+  .btn-primary {
+    width: 100%; padding: 10px;
+    background: var(--green-mid); color: #fff;
+    border: none; border-radius: 8px;
+    font-family: 'Sora', sans-serif; font-size: 0.88rem; font-weight: 600;
+    cursor: pointer; transition: background 0.2s, transform 0.1s;
+    display: flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .btn-primary:hover { background: var(--green-dark); }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-primary:disabled { background: #999; cursor: not-allowed; }
+
+  .spinner {
+    width: 15px; height: 15px;
+    border: 2px solid rgba(255,255,255,0.35);
+    border-top-color: #fff; border-radius: 50%;
+    animation: spin 0.7s linear infinite; display: none;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .divider { border: none; border-top: 1px solid var(--border); }
+
+  /* Progress steps */
+  .progress-steps { display: none; gap: 6px; flex-direction: column; }
+  .step {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 0.73rem; color: var(--text-muted); padding: 4px 0;
+  }
+  .step-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--border); flex-shrink: 0; transition: background 0.3s;
+  }
+  .step.active .step-dot { background: var(--amber); animation: pulse 1s infinite; }
+  .step.done .step-dot { background: var(--green-light); }
+  .step.active { color: var(--text); }
+  .step.done { color: var(--green-mid); }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  /* Error */
+  .error-box {
+    background: #fdf2f2; border: 1px solid #f5c6c6;
+    border-radius: 7px; padding: 9px 11px;
+    font-size: 0.78rem; color: var(--red); display: none; line-height: 1.5;
+  }
+
+  /* Warning */
+  .warning-box {
+    background: #fffbf0; border: 1px solid #f0d070;
+    border-radius: 7px; padding: 7px 10px;
+    font-size: 0.72rem; color: #7a5c00; display: none; line-height: 1.5;
+  }
+
+  /* Score display */
+  #result-panel { display: none; }
+  .score-ring-wrap {
+    display: flex; flex-direction: column; align-items: center;
+    gap: 0.4rem; padding: 0.75rem 0;
+  }
+  .score-ring { position: relative; width: 120px; height: 120px; }
+  .score-ring svg { width: 120px; height: 120px; }
+  .score-center {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+  }
+  .score-number {
+    font-family: 'Space Mono', monospace; font-size: 1.9rem; font-weight: 700;
+    line-height: 1; color: var(--green-dark);
+  }
+  .score-label { font-size: 0.62rem; color: var(--text-muted); }
+  .score-grade {
+    font-family: 'Space Mono', monospace; font-size: 0.72rem; font-weight: 700;
+    padding: 3px 11px; border-radius: 20px;
+  }
+  .coord-display { font-family: 'Space Mono', monospace; font-size: 0.67rem; color: var(--text-muted); text-align: center; }
+
+  .params-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .param-card {
+    background: #f7fbf8; border: 1px solid var(--border);
+    border-radius: 9px; padding: 8px 10px;
+  }
+  .param-card .p-name { font-size: 0.6rem; font-family: 'Space Mono', monospace; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.6px; }
+  .param-card .p-value { font-family: 'Space Mono', monospace; font-size: 0.95rem; font-weight: 700; color: var(--green-dark); margin: 3px 0 1px; }
+  .param-card .p-score { font-size: 0.65rem; color: var(--text-muted); }
+  .param-card .p-src { font-size: 0.58rem; color: var(--text-muted); margin-top: 3px; font-style: italic; }
+  .mini-bar { height: 3px; border-radius: 2px; background: var(--border); margin-top: 5px; overflow: hidden; }
+  .mini-bar-fill { height: 100%; border-radius: 2px; }
+
+  .weight-bar-wrap { margin-top: 0.35rem; }
+  .weight-row { display: flex; align-items: center; gap: 7px; margin-bottom: 5px; font-size: 0.72rem; }
+  .weight-row .w-label { width: 80px; color: var(--text-muted); flex-shrink: 0; font-size: 0.68rem; }
+  .weight-bar { flex: 1; height: 7px; background: var(--border); border-radius: 3px; overflow: hidden; }
+  .weight-bar-inner { height: 100%; border-radius: 3px; }
+  .weight-row .w-val { width: 30px; text-align: right; font-family: 'Space Mono', monospace; font-size: 0.67rem; }
+
+  .formula-box {
+    font-size: 0.68rem; color: var(--text-muted); line-height: 1.7;
+    background: #f7f9f8; border-left: 3px solid var(--green-light);
+    padding: 7px 9px; border-radius: 0 5px 5px 0;
+    font-family: 'Space Mono', monospace;
+  }
+
+  .map-tip {
+    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+    background: rgba(26,60,43,0.88); color: #fff;
+    font-size: 0.7rem; padding: 5px 13px; border-radius: 20px;
+    pointer-events: none; z-index: 999; white-space: nowrap;
+  }
+
+  @media (max-width: 768px) {
+    main { grid-template-columns: 1fr; grid-template-rows: auto 350px; }
+    body { overflow: auto; height: auto; }
+    .sidebar { max-height: none; overflow: visible; }
+    #map { height: 350px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo-mark">FS</div>
+  <div>
+    <h1>FarmScore</h1>
+    <p>Real Satellite Data · Agricultural Suitability Index</p>
+  </div>
+  <span class="badge">2020–2023 · Aug–Oct</span>
+</header>
+
+<main>
+<div class="sidebar">
+
+  <div>
+    <div class="section-label">Satellite Data Sources</div>
+    <div class="sources-grid">
+      <div class="source-chip">
+        <div class="src-name">NASA POWER</div>
+        <div class="src-param">Groundwater · Temp</div>
+      </div>
+      <div class="source-chip">
+        <div class="src-name">MODIS MOD13Q1</div>
+        <div class="src-param">NDVI · NDMI</div>
+      </div>
+      <div class="source-chip">
+        <div class="src-name">CHIRPS</div>
+        <div class="src-param">Rainfall</div>
+      </div>
+      <div class="source-chip">
+        <div class="src-name">ORNL DAAC</div>
+        <div class="src-param">Vegetation Subset</div>
+      </div>
+    </div>
+  </div>
+
+  <hr class="divider">
+
+  <div>
+    <div class="section-label">Location</div>
+    <div class="coord-row">
+      <div class="input-group">
+        <label>Latitude</label>
+        <input type="number" id="lat-input" placeholder="e.g. 20.29" step="0.0001" min="-90" max="90">
+      </div>
+      <div class="input-group">
+        <label>Longitude</label>
+        <input type="number" id="lng-input" placeholder="e.g. 85.83" step="0.0001" min="-180" max="180">
+      </div>
+    </div>
+    <p style="font-size:0.68rem;color:var(--text-muted);margin:5px 0 10px">— or click anywhere on the map →</p>
+    <button class="btn-primary" id="calc-btn" onclick="computeScore()">
+      <span id="btn-text">Calculate FarmScore</span>
+      <div class="spinner" id="spinner"></div>
+    </button>
+  </div>
+
+  <div class="progress-steps" id="progress-steps">
+    <div class="step" id="step-power"><div class="step-dot"></div><span>Fetching NASA POWER (temperature + groundwater)…</span></div>
+    <div class="step" id="step-chirps"><div class="step-dot"></div><span>Fetching CHIRPS rainfall…</span></div>
+    <div class="step" id="step-modis"><div class="step-dot"></div><span>Fetching MODIS NDVI/NDMI…</span></div>
+    <div class="step" id="step-score"><div class="step-dot"></div><span>Computing FarmScore…</span></div>
+  </div>
+
+  <div class="error-box" id="error-box"></div>
+  <div class="warning-box" id="warning-box"></div>
+
+  <div id="result-panel">
+    <hr class="divider">
+
+    <div class="score-ring-wrap">
+      <div class="score-ring">
+        <svg viewBox="0 0 120 120">
+          <circle cx="60" cy="60" r="50" fill="none" stroke="#e0ede4" stroke-width="9"/>
+          <circle cx="60" cy="60" r="50" fill="none" stroke="#2d6a4f" stroke-width="9"
+            stroke-linecap="round"
+            stroke-dasharray="314.16"
+            stroke-dashoffset="314.16"
+            id="ring-arc"
+            transform="rotate(-90 60 60)"/>
+        </svg>
+        <div class="score-center">
+          <div class="score-number" id="final-score">—</div>
+          <div class="score-label">/250</div>
+        </div>
+      </div>
+      <div class="score-grade" id="score-grade"></div>
+      <div class="coord-display" id="coord-display"></div>
+    </div>
+
+    <div class="params-grid" id="params-grid"></div>
+
+    <div style="margin-top:0.75rem;">
+      <div class="section-label">Weighted Contributions</div>
+      <div class="weight-bar-wrap" id="weight-bars"></div>
+    </div>
+
+    <div class="formula-box" id="formula-box"></div>
+  </div>
+
+</div>
+
+<div class="map-panel">
+  <div class="map-tip">Click any location on the map to assess</div>
+  <div id="map"></div>
+</div>
+</main>
+
+<script>
+let marker = null;
+
+const map = L.map('map').setView([20.5, 78.9], 5);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '© OpenStreetMap contributors', maxZoom: 18
+}).addTo(map);
+
+const farmIcon = L.divIcon({
+  className: '',
+  html: `<div style="width:16px;height:16px;background:#2d6a4f;border:3px solid #fff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,0.3)"></div>`,
+  iconSize: [16, 16], iconAnchor: [8, 8]
+});
+
+map.on('click', function(e) {
+  const { lat, lng } = e.latlng;
+  document.getElementById('lat-input').value = lat.toFixed(5);
+  document.getElementById('lng-input').value = lng.toFixed(5);
+  placeMarker(lat, lng);
+});
+
+function placeMarker(lat, lng) {
+  if (marker) map.removeLayer(marker);
+  marker = L.marker([lat, lng], { icon: farmIcon }).addTo(map);
+}
+
+function setStep(stepId, state) {
+  const el = document.getElementById(stepId);
+  el.className = 'step ' + state;
+}
+
+function gradeScore(score) {
+  if (score >= 230) return { label: 'Excellent', bg: '#d4edda', color: '#155724' };
+  if (score >= 210) return { label: 'Good', bg: '#d6eaf8', color: '#154360' };
+  if (score >= 195) return { label: 'Moderate', bg: '#fef9e7', color: '#7d6608' };
+  if (score >= 180) return { label: 'Fair', bg: '#fdebd0', color: '#784212' };
+  return { label: 'Poor', bg: '#fadbd8', color: '#922b21' };
+}
+
+function updateRing(score) {
+  const pct = (score - 150) / 100;
+  const arc = document.getElementById('ring-arc');
+  arc.style.transition = 'stroke-dashoffset 1s ease';
+  arc.setAttribute('stroke-dashoffset', 314.16 * (1 - pct));
+  const hue = Math.round(pct * 120);
+  arc.setAttribute('stroke', `hsl(${hue}, 55%, 38%)`);
+}
+
+const PARAM_COLORS = ['#2d6a4f','#1e7840','#0f6e56','#1a5276','#6c3483'];
+
+function renderResult(data) {
+  document.getElementById('final-score').textContent = data.final_score;
+  updateRing(data.final_score);
+
+  const grade = gradeScore(data.final_score);
+  const g = document.getElementById('score-grade');
+  g.textContent = grade.label;
+  g.style.background = grade.bg;
+  g.style.color = grade.color;
+
+  document.getElementById('coord-display').textContent =
+    `${parseFloat(data.lat).toFixed(4)}°, ${parseFloat(data.lon).toFixed(4)}°`;
+
+  const comps = data.components;
+  const keys = Object.keys(comps);
+  const grid = document.getElementById('params-grid');
+  grid.innerHTML = keys.map((k, i) => {
+    const c = comps[k];
+    const pct = Math.max(0, Math.min(100, c.score));
+    return `<div class="param-card">
+      <div class="p-name">${c.label}</div>
+      <div class="p-value">${c.raw_value} <span style="font-size:0.6rem;font-weight:400;color:var(--text-muted)">${c.raw_unit}</span></div>
+      <div class="p-score">Score: ${c.score.toFixed(1)} · w=${c.weight}%</div>
+      <div class="mini-bar"><div class="mini-bar-fill" style="width:${pct}%;background:${PARAM_COLORS[i]}"></div></div>
+      <div class="p-src">${c.source}</div>
+    </div>`;
+  }).join('');
+
+  const bars = document.getElementById('weight-bars');
+  bars.innerHTML = keys.map((k, i) => {
+    const c = comps[k];
+    return `<div class="weight-row">
+      <span class="w-label">${c.label.split(' ')[0]}</span>
+      <div class="weight-bar"><div class="weight-bar-inner" style="width:${c.score}%;background:${PARAM_COLORS[i]}"></div></div>
+      <span class="w-val">${c.contribution.toFixed(1)}</span>
+    </div>`;
+  }).join('');
+
+  const f = data.formula;
+  document.getElementById('formula-box').innerHTML =
+    `GW=${f.GW} · NDVI=${f.NDVI_score} · NDMI=${f.NDMI_score}<br>` +
+    `Rain=${f.RainfallScore} · Temp=${f.TempScore}<br>` +
+    `WeightedAvg=${f.WeightedAvg}<br>` +
+    `<strong>FinalScore = ${data.final_score}</strong>`;
+
+  document.getElementById('result-panel').style.display = 'block';
+
+  if (marker) {
+    marker.bindPopup(`<b>FarmScore: ${data.final_score}</b><br>${grade.label}`, {closeButton:false}).openPopup();
+  }
+}
+
+async function computeScore() {
+  const lat = parseFloat(document.getElementById('lat-input').value);
+  const lon = parseFloat(document.getElementById('lng-input').value);
+
+  const errBox = document.getElementById('error-box');
+  const warnBox = document.getElementById('warning-box');
+  errBox.style.display = 'none';
+  warnBox.style.display = 'none';
+
+  if (isNaN(lat) || isNaN(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+    errBox.textContent = 'Please enter valid coordinates or click on the map.';
+    errBox.style.display = 'block';
+    return;
+  }
+
+  placeMarker(lat, lon);
+  map.panTo([lat, lon]);
+
+  const btn = document.getElementById('calc-btn');
+  const btnText = document.getElementById('btn-text');
+  const spinner = document.getElementById('spinner');
+  const steps = document.getElementById('progress-steps');
+
+  btn.disabled = true;
+  spinner.style.display = 'block';
+  btnText.textContent = 'Fetching data…';
+  steps.style.display = 'flex';
+
+  ['step-power','step-chirps','step-modis','step-score'].forEach(s => setStep(s, ''));
+  setStep('step-power', 'active');
+
+  try {
+    // Simulate step progression while waiting
+    const stepTimer = setTimeout(() => {
+      setStep('step-power', 'done');
+      setStep('step-chirps', 'active');
+    }, 3000);
+
+    const stepTimer2 = setTimeout(() => {
+      setStep('step-chirps', 'done');
+      setStep('step-modis', 'active');
+    }, 8000);
+
+    const stepTimer3 = setTimeout(() => {
+      setStep('step-modis', 'done');
+      setStep('step-score', 'active');
+    }, 20000);
+
+    const response = await fetch(`/api/farmscore?lat=${lat}&lon=${lon}`);
+    clearTimeout(stepTimer);
+    clearTimeout(stepTimer2);
+    clearTimeout(stepTimer3);
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.error || `Server error ${response.status}`);
+    }
+
+    ['step-power','step-chirps','step-modis','step-score'].forEach(s => setStep(s, 'done'));
+
+    if (data.warnings && data.warnings.length > 0) {
+      warnBox.textContent = '⚠ ' + data.warnings.join(' | ');
+      warnBox.style.display = 'block';
+    }
+
+    renderResult(data);
+
+  } catch (err) {
+    ['step-power','step-chirps','step-modis','step-score'].forEach(s => setStep(s, ''));
+    errBox.innerHTML = `<strong>Error:</strong> ${err.message}<br><small>Make sure the Python server is running on port 5000.</small>`;
+    errBox.style.display = 'block';
+  } finally {
+    btn.disabled = false;
+    btnText.textContent = 'Calculate FarmScore';
+    spinner.style.display = 'none';
+  }
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Enter') computeScore(); });
+</script>
+</body>
+</html>
